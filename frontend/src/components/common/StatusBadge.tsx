@@ -26,6 +26,7 @@ const STATUS_TONE_MAP: Record<string, BadgeTone> = {
   graduated: 'indigo',
   suspended: 'danger',
   absent: 'danger',
+  late: 'warning',
   fail: 'danger',
   low: 'neutral',
   general: 'neutral',

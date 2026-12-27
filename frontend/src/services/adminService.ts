@@ -195,9 +195,7 @@ export const adminService = {
       await delay();
       return;
     }
-    throw new Error(
-      `Deleting departments (${id}) is not supported by the current backend API.`
-    );
+    await apiClient.delete(`/departments/${id}`);
   },
 
   async getCourses(): Promise<Course[]> {
@@ -214,17 +212,24 @@ export const adminService = {
       }),
     ]);
     const deptMap = new Map(deptRes.data.data.map((d) => [d._id, d.name]));
-    return courseRes.data.data.map((c) => ({
-      id: c._id,
-      name: c.title,
-      code: c.code,
-      departmentId: c.departmentId,
-      departmentName: deptMap.get(c.departmentId) || 'Department',
-      semester: 1,
-      credits: 4,
-      description: `${c.title} (${c.code})`,
-      status: 'Active',
-    }));
+    return courseRes.data.data.map((c) => {
+      const ext = c as BackendCourse & {
+        semester?: number;
+        credits?: number;
+        description?: string;
+      };
+      return {
+        id: ext._id,
+        name: ext.title,
+        code: ext.code,
+        departmentId: ext.departmentId,
+        departmentName: deptMap.get(ext.departmentId) || 'Department',
+        semester: ext.semester || 1,
+        credits: ext.credits || 4,
+        description: ext.description || `${ext.title} (${ext.code})`,
+        status: 'Active',
+      };
+    });
   },
 
   async createCourse(payload: Omit<Course, 'id'>): Promise<Course> {
@@ -238,6 +243,9 @@ export const adminService = {
         code: payload.code.toUpperCase(),
         title: payload.name,
         departmentId: payload.departmentId,
+        semester: payload.semester,
+        credits: payload.credits,
+        description: payload.description,
       }
     );
     const c = data.data;
@@ -258,7 +266,12 @@ export const adminService = {
     }
     const { data } = await apiClient.patch<ItemResponse<BackendCourse>>(
       `/courses/${id}`,
-      { title: payload.name }
+      {
+        title: payload.name,
+        ...(payload.semester ? { semester: payload.semester } : {}),
+        ...(payload.credits ? { credits: payload.credits } : {}),
+        ...(payload.description ? { description: payload.description } : {}),
+      }
     );
     const c = data.data;
     return {
@@ -279,9 +292,7 @@ export const adminService = {
       await delay();
       return;
     }
-    throw new Error(
-      `Deleting courses (${id}) is not supported by the current backend API.`
-    );
+    await apiClient.delete(`/courses/${id}`);
   },
 
   async getStudents(): Promise<Student[]> {
@@ -388,6 +399,12 @@ export const adminService = {
       await delay();
       return { id, ...payload } as Student;
     }
+    await apiClient.patch(`/users/${id}`, {
+      ...(payload.name ? { name: payload.name } : {}),
+      ...(payload.email ? { email: payload.email.toLowerCase() } : {}),
+      ...(payload.departmentId ? { departmentId: payload.departmentId } : {}),
+      ...(payload.phone ? { phone: payload.phone } : {}),
+    });
     if (payload.courseId) {
       const offerRes = await apiClient.get<ListResponse<BackendOffering>>(
         '/offerings',
@@ -563,9 +580,17 @@ export const adminService = {
       await delay();
       return { id, ...payload } as TimetableSession;
     }
-    throw new Error(
-      'Updating existing timetable sessions is not supported by the current backend API.'
-    );
+    const body: Record<string, string> = {};
+    if (payload.day && payload.startTime) {
+      body.startsAt = nextIsoForDayAndTime(payload.day, payload.startTime);
+    }
+    if (payload.day && payload.endTime) {
+      body.endsAt = nextIsoForDayAndTime(payload.day, payload.endTime);
+    }
+    if (payload.classroom) body.room = payload.classroom;
+    if (payload.subject) body.topic = payload.subject;
+    await apiClient.patch(`/sessions/${id}`, body);
+    return { id, ...payload } as TimetableSession;
   },
 
   async deleteTimetableSession(id: string): Promise<void> {
@@ -573,9 +598,7 @@ export const adminService = {
       await delay();
       return;
     }
-    throw new Error(
-      `Deleting timetable sessions (${id}) is not supported by the current backend API.`
-    );
+    await apiClient.delete(`/sessions/${id}`);
   },
 
   async getAnnouncements(): Promise<Announcement[]> {
@@ -587,22 +610,25 @@ export const adminService = {
       '/announcements',
       { params: { limit: 100 } }
     );
-    return data.data.map((a) => ({
-      id: a._id,
-      title: a.title,
-      content: a.message,
-      category:
-        a.audience === 'STUDENT'
-          ? 'Academic'
-          : a.audience === 'FACULTY'
-            ? 'Important'
-            : 'General',
-      priority: a.audience === 'ALL' ? 'Medium' : 'High',
-      status: 'Published',
-      date: a.createdAt.slice(0, 10),
-      author: 'Admin Office',
-      authorRole: 'Admin',
-    }));
+    return data.data.map((a) => {
+      const ext = a as BackendAnnouncement & { status?: 'DRAFT' | 'PUBLISHED' };
+      return {
+        id: ext._id,
+        title: ext.title,
+        content: ext.message,
+        category:
+          ext.audience === 'STUDENT'
+            ? 'Academic'
+            : ext.audience === 'FACULTY'
+              ? 'Important'
+              : 'General',
+        priority: ext.audience === 'ALL' ? 'Medium' : 'High',
+        status: ext.status === 'DRAFT' ? 'Draft' : 'Published',
+        date: ext.createdAt.slice(0, 10),
+        author: 'Admin Office',
+        authorRole: 'Admin',
+      };
+    });
   },
 
   async createAnnouncement(
@@ -624,13 +650,13 @@ export const adminService = {
         title: payload.title,
         message: payload.content,
         audience,
+        status: payload.status === 'Draft' ? 'DRAFT' : 'PUBLISHED',
       }
     );
     const a = data.data;
     return {
       ...payload,
       id: a._id,
-      status: 'Published',
       date: a.createdAt.slice(0, 10),
     };
   },
@@ -643,9 +669,21 @@ export const adminService = {
       await delay();
       return { id, ...payload } as Announcement;
     }
-    throw new Error(
-      'Editing announcements is not supported by the current backend API.'
-    );
+    const audience =
+      payload.category === 'Academic'
+        ? 'STUDENT'
+        : payload.category === 'Important'
+          ? 'FACULTY'
+          : 'ALL';
+    await apiClient.patch(`/announcements/${id}`, {
+      ...(payload.title ? { title: payload.title } : {}),
+      ...(payload.content ? { message: payload.content } : {}),
+      audience,
+      ...(payload.status
+        ? { status: payload.status === 'Draft' ? 'DRAFT' : 'PUBLISHED' }
+        : {}),
+    });
+    return { id, ...payload } as Announcement;
   },
 
   async deleteAnnouncement(id: string): Promise<void> {
@@ -653,8 +691,41 @@ export const adminService = {
       await delay();
       return;
     }
-    throw new Error(
-      `Deleting announcements (${id}) is not supported by the current backend API.`
-    );
+    await apiClient.delete(`/announcements/${id}`);
+  },
+
+  async getSemesterReport(threshold = 75) {
+    if (USE_MOCK_DATA) {
+      await delay();
+      return { threshold, offerings: [], attendanceAlerts: [] };
+    }
+    const { data } = await apiClient.get<{
+      data: {
+        threshold: number;
+        offerings: Array<{
+          offeringId: string;
+          term: string;
+          section: string;
+          courseCode: string;
+          courseTitle: string;
+          enrolledCount: number;
+          sessionCount: number;
+          attendanceRate: number | null;
+          publishedGradesCount: number;
+          avgMarksPercent: number | null;
+        }>;
+        attendanceAlerts: Array<{
+          offeringId: string;
+          courseCode: string;
+          courseTitle: string;
+          studentId: string;
+          studentName: string;
+          studentNumber: string;
+          percentage: number;
+          threshold: number;
+        }>;
+      };
+    }>('/reports/semester', { params: { threshold } });
+    return data.data;
   },
 };

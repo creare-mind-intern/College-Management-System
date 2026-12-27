@@ -19,7 +19,7 @@ export async function createApp({ db, config, logger }) {
   app.disable('x-powered-by');
   app.set('trust proxy', config.proxyHops ?? 0);
   app.use(helmet());
-  app.use(cors({ origin: config.origins ?? [], methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH'],
+  app.use(cors({ origin: config.origins ?? [], methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization'] }));
   app.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');

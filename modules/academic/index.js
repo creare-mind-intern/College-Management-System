@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getClassSession, getEnrollment, getOffering } from '../../src/access.js';
 import { allow } from '../../src/auth.js';
-import { body, get, id, insert, list, paging, pathId, query, search, text } from '../../src/http.js';
+import { body, get, id, insert, list, notFound, paging, pathId, query, search, text, update } from '../../src/http.js';
 import { gradeRoutes } from './grades.js';
 import { studentDashboard } from './dashboard.js';
 
@@ -79,18 +79,116 @@ export function academicRoutes(db) {
 
   router.use(gradeRoutes(db));
   router.get('/announcements', async (req, res) => {
-    const options = query(req, paging.extend({ audience: audience.optional() }));
+    const options = query(req, paging.extend({ audience: audience.optional(), status: z.enum(['DRAFT', 'PUBLISHED']).optional() }));
     const filters = { ...announcementAudience(req.user), ...search(options.q, ['title', 'message']) };
+    if (req.user.role !== 'ADMIN') {
+      filters.$or = [{ status: 'PUBLISHED' }, { status: { $exists: false } }];
+    } else if (options.status) {
+      filters.status = options.status;
+    }
     const selected = options.audience ? { $and: [filters, { audience: options.audience }] } : filters;
     res.json(await list(announcements, selected, options, { createdAt: -1 }));
   });
   router.get('/announcements/:id', async (req, res) => {
     const filters = { _id: pathId(req), ...announcementAudience(req.user) };
+    if (req.user.role !== 'ADMIN') {
+      filters.$or = [{ status: 'PUBLISHED' }, { status: { $exists: false } }];
+    }
     res.json({ data: await get(announcements, filters, 'Announcement') });
   });
   router.post('/announcements', allow('ADMIN'), async (req, res) => {
-    const input = body(req, z.strictObject({ title: text(120), message: text(2000), audience }));
-    res.status(201).json({ data: await insert(announcements, input, req.user) });
+    const input = body(req, z.strictObject({
+      title: text(120),
+      message: text(2000),
+      audience,
+      status: z.enum(['DRAFT', 'PUBLISHED']).optional(),
+    }));
+    const payload = { ...input, status: input.status ?? 'PUBLISHED' };
+    res.status(201).json({ data: await insert(announcements, payload, req.user) });
+  });
+  router.patch('/announcements/:id', allow('ADMIN'), async (req, res) => {
+    const input = body(req, z.strictObject({
+      title: text(120).optional(),
+      message: text(2000).optional(),
+      audience: audience.optional(),
+      status: z.enum(['DRAFT', 'PUBLISHED']).optional(),
+    }));
+    res.json({ data: await update(announcements, { _id: pathId(req) }, input, 'Announcement') });
+  });
+  router.delete('/announcements/:id', allow('ADMIN'), async (req, res) => {
+    const result = await announcements.deleteOne({ _id: pathId(req) });
+    if (!result.deletedCount) throw notFound('Announcement');
+    res.status(204).end();
+  });
+
+  router.get('/reports/semester', allow('ADMIN', 'FACULTY'), async (req, res) => {
+    const options = query(req, z.strictObject({
+      term: z.string().regex(/^\d{4}-[12]$/).optional(),
+      threshold: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100)).optional(),
+    }));
+    const threshold = options.threshold ?? 75;
+    const offerFilter = {};
+    if (options.term) offerFilter.term = options.term;
+    if (req.user.role === 'FACULTY') offerFilter.facultyId = req.user._id;
+    const offerings = await db.collection('offerings').find(offerFilter).toArray();
+    const offeringIds = offerings.map((o) => o._id);
+    const [courses, enrollments, sessions, attRows, gradeRows, students] = await Promise.all([
+      db.collection('courses').find({ _id: { $in: offerings.map((o) => o.courseId) } }).toArray(),
+      db.collection('enrollments').find({ offeringId: { $in: offeringIds } }).toArray(),
+      db.collection('classSessions').find({ offeringId: { $in: offeringIds } }).toArray(),
+      db.collection('attendance').find({ offeringId: { $in: offeringIds } }).toArray(),
+      db.collection('grades').find({ offeringId: { $in: offeringIds } }).toArray(),
+      db.collection('users').find({ role: 'STUDENT' }, { projection: { name: 1, studentNumber: 1, email: 1 } }).toArray(),
+    ]);
+    const courseMap = new Map(courses.map((c) => [String(c._id), c]));
+    const studentMap = new Map(students.map((s) => [String(s._id), s]));
+    const alerts = [];
+    const summary = offerings.map((o) => {
+      const oId = String(o._id);
+      const oEnroll = enrollments.filter((e) => String(e.offeringId) === oId);
+      const oSess = sessions.filter((s) => String(s.offeringId) === oId);
+      const oAtt = attRows.filter((a) => String(a.offeringId) === oId);
+      const oGrades = gradeRows.filter((g) => String(g.offeringId) === oId && g.status === 'PUBLISHED');
+      const attended = oAtt.filter((a) => a.status === 'PRESENT' || a.status === 'LATE').length;
+      const attendanceRate = oAtt.length ? Math.round((attended / oAtt.length) * 100) : null;
+      const avgMarks = oGrades.length
+        ? Math.round(oGrades.reduce((sum, g) => sum + (g.marks / g.maxMarks) * 100, 0) / oGrades.length)
+        : null;
+      oEnroll.forEach((e) => {
+        const sAtt = oAtt.filter((a) => String(a.studentId) === String(e.studentId));
+        if (sAtt.length === 0) return;
+        const sPres = sAtt.filter((a) => a.status === 'PRESENT' || a.status === 'LATE').length;
+        const pct = Math.round((sPres / sAtt.length) * 100);
+        if (pct < threshold) {
+          const st = studentMap.get(String(e.studentId));
+          const crs = courseMap.get(String(o.courseId));
+          alerts.push({
+            offeringId: oId,
+            courseCode: crs?.code || '',
+            courseTitle: crs?.title || '',
+            studentId: String(e.studentId),
+            studentName: st?.name || 'Student',
+            studentNumber: st?.studentNumber || '',
+            percentage: pct,
+            threshold,
+          });
+        }
+      });
+      const crs = courseMap.get(String(o.courseId));
+      return {
+        offeringId: oId,
+        term: o.term,
+        section: o.section,
+        courseCode: crs?.code || '',
+        courseTitle: crs?.title || '',
+        enrolledCount: oEnroll.length,
+        sessionCount: oSess.length,
+        attendanceRate,
+        publishedGradesCount: oGrades.length,
+        avgMarksPercent: avgMarks,
+      };
+    });
+    res.json({ data: { threshold, offerings: summary, attendanceAlerts: alerts } });
   });
 
   router.get('/students/me/dashboard', allow('STUDENT'), async (req, res) => {

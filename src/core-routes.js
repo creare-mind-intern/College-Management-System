@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { accessibleOfferingIds, getClassSession, getOffering } from './access.js';
 import { allow, email, hashPassword, password, publicUser } from './auth.js';
 import {
-  body, date, get, id, insert, invalid, list, paging, pathId, query, role, search, text, update,
+  body, conflict, date, get, id, insert, invalid, list, notFound, paging, pathId, query, role, search, text, update,
 } from './http.js';
 
 const admin = allow('ADMIN');
@@ -47,6 +47,20 @@ export function coreRoutes(db) {
     const input = body(req, z.strictObject({ name: text(120) }));
     res.json({ data: await update(departments, { _id: pathId(req) }, input, 'Department') });
   });
+  router.delete('/departments/:id', admin, async (req, res) => {
+    const departmentId = pathId(req);
+    await get(departments, { _id: departmentId }, 'Department');
+    const [courseRef, userRef] = await Promise.all([
+      courses.findOne({ departmentId }),
+      users.findOne({ departmentId }),
+    ]);
+    if (courseRef || userRef) {
+      throw conflict('Cannot delete a department that has linked courses or users.');
+    }
+    const result = await departments.deleteOne({ _id: departmentId });
+    if (!result.deletedCount) throw notFound('Department');
+    res.status(204).end();
+  });
 
   router.get('/courses', async (req, res) => {
     const { departmentId, ...options } = query(req, paging.extend({ departmentId: id.optional() }));
@@ -58,13 +72,36 @@ export function coreRoutes(db) {
     res.json({ data: await get(courses, { _id: pathId(req) }, 'Course') });
   });
   router.post('/courses', admin, async (req, res) => {
-    const input = body(req, z.strictObject({ code, title: text(150), departmentId: id }));
+    const input = body(req, z.strictObject({
+      code,
+      title: text(150),
+      departmentId: id,
+      semester: z.number().int().min(1).max(8).optional(),
+      credits: z.number().int().min(1).max(10).optional(),
+      description: text(500).optional(),
+    }));
     await get(departments, { _id: input.departmentId }, 'Department');
     res.status(201).json({ data: await insert(courses, input, req.user) });
   });
   router.patch('/courses/:id', admin, async (req, res) => {
-    const input = body(req, z.strictObject({ title: text(150) }));
+    const input = body(req, z.strictObject({
+      title: text(150).optional(),
+      semester: z.number().int().min(1).max(8).optional(),
+      credits: z.number().int().min(1).max(10).optional(),
+      description: text(500).optional(),
+    }));
     res.json({ data: await update(courses, { _id: pathId(req) }, input, 'Course') });
+  });
+  router.delete('/courses/:id', admin, async (req, res) => {
+    const courseId = pathId(req);
+    await get(courses, { _id: courseId }, 'Course');
+    const offeringRef = await offerings.findOne({ courseId });
+    if (offeringRef) {
+      throw conflict('Cannot delete a course that has active offerings.');
+    }
+    const result = await courses.deleteOne({ _id: courseId });
+    if (!result.deletedCount) throw notFound('Course');
+    res.status(204).end();
   });
 
   router.get('/users', admin, async (req, res) => {
@@ -85,6 +122,23 @@ export function coreRoutes(db) {
     const account = await insert(users, { ...profile, passwordHash: await hashPassword(plaintext) }, req.user);
     const { passwordHash, createdBy, ...data } = account;
     res.status(201).json({ data });
+  });
+  router.patch('/users/:id', admin, async (req, res) => {
+    const userId = pathId(req);
+    const input = body(req, z.strictObject({
+      name: text(100).optional(),
+      email: email.optional(),
+      departmentId: id.optional(),
+      phone: z.string().trim().max(30).optional(),
+    }));
+    if (input.departmentId) await get(departments, { _id: input.departmentId }, 'Department');
+    const document = await users.findOneAndUpdate(
+      { _id: userId },
+      { $set: { ...input, updatedAt: new Date() } },
+      { returnDocument: 'after', projection: publicUser }
+    );
+    if (!document) throw notFound('User');
+    res.json({ data: document });
   });
 
   router.get('/offerings', async (req, res) => {
@@ -170,13 +224,65 @@ export function coreRoutes(db) {
   router.get('/sessions/:id', async (req, res) => {
     res.json({ data: await getClassSession(db, pathId(req), req.user) });
   });
+  async function assertNoSessionConflict(offering, startsAt, endsAt, excludeId) {
+    const baseOverlap = {
+      startsAt: { $lt: endsAt },
+      endsAt: { $gt: startsAt },
+      ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+    };
+    const roomRegex = new RegExp(`^${RegExp.escape(offering.room)}$`, 'i');
+    const roomConflict = await sessions.findOne({ ...baseOverlap, room: roomRegex });
+    if (roomConflict) {
+      throw conflict(`Room "${offering.room}" is already booked during this time slot.`);
+    }
+    const facultyOfferingIds = await offerings.distinct('_id', { facultyId: offering.facultyId });
+    if (facultyOfferingIds.length > 0) {
+      const facultyConflict = await sessions.findOne({
+        ...baseOverlap,
+        offeringId: { $in: facultyOfferingIds },
+      });
+      if (facultyConflict) {
+        throw conflict('The assigned faculty member already has an overlapping session.');
+      }
+    }
+  }
+
   router.post('/sessions', admin, async (req, res) => {
     const input = body(req, z.strictObject({
       offeringId: id, startsAt: date, endsAt: date, room: text(80), topic: text(150).optional(),
     }));
     if (input.endsAt <= input.startsAt) throw invalid('A session must end after it starts.');
-    await getOffering(db, input.offeringId, req.user);
+    const offering = await getOffering(db, input.offeringId, req.user);
+    await assertNoSessionConflict({ ...offering, room: input.room }, input.startsAt, input.endsAt);
     res.status(201).json({ data: await insert(sessions, input, req.user) });
+  });
+  router.patch('/sessions/:id', admin, async (req, res) => {
+    const sessionId = pathId(req);
+    const existing = await get(sessions, { _id: sessionId }, 'Class session');
+    const input = body(req, z.strictObject({
+      startsAt: date.optional(),
+      endsAt: date.optional(),
+      room: text(80).optional(),
+      topic: text(150).optional(),
+    }));
+    const nextStart = input.startsAt ?? existing.startsAt;
+    const nextEnd = input.endsAt ?? existing.endsAt;
+    const nextRoom = input.room ?? existing.room;
+    if (nextEnd <= nextStart) throw invalid('A session must end after it starts.');
+    const offering = await getOffering(db, existing.offeringId, req.user);
+    await assertNoSessionConflict({ ...offering, room: nextRoom }, nextStart, nextEnd, sessionId);
+    res.json({ data: await update(sessions, { _id: sessionId }, input, 'Class session') });
+  });
+  router.delete('/sessions/:id', admin, async (req, res) => {
+    const sessionId = pathId(req);
+    await get(sessions, { _id: sessionId }, 'Class session');
+    const attendanceRef = await db.collection('attendance').findOne({ sessionId });
+    if (attendanceRef) {
+      throw conflict('Cannot delete a session that already has recorded attendance.');
+    }
+    const result = await sessions.deleteOne({ _id: sessionId });
+    if (!result.deletedCount) throw notFound('Class session');
+    res.status(204).end();
   });
 
   return router;

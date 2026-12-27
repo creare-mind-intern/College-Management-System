@@ -170,32 +170,28 @@ export const facultyService = {
       })
     );
 
-    let savedExtras: Partial<FacultyMember> = {};
-    if (typeof window !== 'undefined') {
-      try {
-        savedExtras = JSON.parse(
-          localStorage.getItem(`cms_faculty_profile_ext_${me._id}`) || '{}'
-        );
-      } catch {
-        savedExtras = {};
-      }
-    }
+    const ext = me as BackendUser & {
+      phone?: string;
+      officeRoom?: string;
+      qualification?: string;
+      avatarUrl?: string;
+    };
 
     return {
-      id: me._id,
-      name: savedExtras.name || me.name,
-      email: me.email,
-      phone: savedExtras.phone || '—',
+      id: ext._id,
+      name: ext.name,
+      email: ext.email,
+      phone: ext.phone || '—',
       designation: 'Faculty Member',
-      departmentId: me.departmentId || '',
+      departmentId: ext.departmentId || '',
       departmentName: dept?.name || 'Department',
       assignedCourseIds,
       assignedCourses,
       status: 'Active',
-      joiningDate: me.createdAt ? me.createdAt.slice(0, 10) : '—',
-      qualification: savedExtras.qualification || 'Faculty',
-      officeRoom: savedExtras.officeRoom || 'Academic Block',
-      avatarUrl: savedExtras.avatarUrl,
+      joiningDate: ext.createdAt ? ext.createdAt.slice(0, 10) : '—',
+      qualification: ext.qualification || 'Faculty',
+      officeRoom: ext.officeRoom || 'Academic Block',
+      avatarUrl: ext.avatarUrl,
     };
   },
 
@@ -212,14 +208,14 @@ export const facultyService = {
         MOCK_FACULTY.find((f) => f.id === facultyId) || MOCK_FACULTY[0];
       return { ...base, ...payload };
     }
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(
-        `cms_faculty_profile_ext_${facultyId}`,
-        JSON.stringify(payload)
-      );
-    }
-    const current = await this.getProfile(facultyId);
-    return { ...current, ...payload };
+    await apiClient.patch('/auth/me', {
+      name: payload.name,
+      phone: payload.phone,
+      officeRoom: payload.officeRoom,
+      qualification: payload.qualification,
+      avatarUrl: payload.avatarUrl || '',
+    });
+    return this.getProfile(facultyId);
   },
 
   async getAssignedCourses(facultyId = CURRENT_FACULTY_ID): Promise<Course[]> {
@@ -370,7 +366,9 @@ export const facultyService = {
             studentName: r.studentId,
             status: (r.status === 'ABSENT'
               ? 'Absent'
-              : 'Present') as AttendanceStatus,
+              : r.status === 'LATE'
+                ? 'Late'
+                : 'Present') as AttendanceStatus,
           })),
           totalStudents,
           presentCount,
@@ -397,7 +395,12 @@ export const facultyService = {
         apiClient.put(
           `/sessions/${payload.sessionId}/attendance/${entry.studentId}`,
           {
-            status: entry.status === 'Present' ? 'PRESENT' : 'ABSENT',
+            status:
+              entry.status === 'Present'
+                ? 'PRESENT'
+                : entry.status === 'Late'
+                  ? 'LATE'
+                  : 'ABSENT',
           }
         )
       )

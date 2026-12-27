@@ -13,7 +13,7 @@ const unsignedIn = () => new HttpError(401, 'UNAUTHENTICATED', 'Sign in with a v
 export const email = z.email().max(254).transform((value) => value.toLowerCase());
 export const password = z.string().min(12).max(128);
 export const publicUser = { name: 1, email: 1, role: 1, departmentId: 1, studentNumber: 1,
-  createdAt: 1, updatedAt: 1 };
+  phone: 1, officeRoom: 1, qualification: 1, avatarUrl: 1, createdAt: 1, updatedAt: 1 };
 
 export async function hashPassword(value) {
   const salt = randomBytes(16).toString('hex');
@@ -69,6 +69,24 @@ export function authModule(db, ttlHours) {
   });
 
   router.get('/me', authenticate, (req, res) => res.json({ data: req.user }));
+  router.patch('/me', authenticate, async (req, res) => {
+    const profileInput = body(req, z.strictObject({
+      name: z.string().trim().min(1).max(100).optional(),
+      phone: z.string().trim().max(30).optional(),
+      officeRoom: z.string().trim().max(80).optional(),
+      qualification: z.string().trim().max(150).optional(),
+      avatarUrl: z.string().trim().max(500).refine(
+        (v) => !v || /^https?:\/\//i.test(v),
+        'Avatar URL must start with http:// or https://'
+      ).optional(),
+    }));
+    const updated = await users.findOneAndUpdate(
+      { _id: req.user._id },
+      { $set: { ...profileInput, updatedAt: new Date() } },
+      { returnDocument: 'after', projection: publicUser }
+    );
+    res.json({ data: updated });
+  });
   router.post('/logout', authenticate, async (req, res) => {
     await tokens.deleteOne({ _id: req.authTokenId });
     res.status(204).end();
