@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   BookOpen,
@@ -11,6 +12,7 @@ import {
   UserCircle,
 } from 'lucide-react';
 import { AppShell, type NavItem } from '@/components/common/AppShell';
+import { USE_MOCK_DATA } from '@/lib/api-client';
 
 const FACULTY_NAV_ITEMS: NavItem[] = [
   {
@@ -50,16 +52,47 @@ const FACULTY_NAV_ITEMS: NavItem[] = [
   },
 ];
 
+interface StoredUser {
+  name?: string;
+  email?: string;
+  role?: string;
+}
+
 export default function FacultyLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
+  const [user, setUser] = useState<StoredUser | null>(
+    USE_MOCK_DATA
+      ? { name: 'Dr. Ananya Sharma', email: 'Associate Professor • CSE', role: 'FACULTY' }
+      : null
+  );
+
+  useEffect(() => {
+    if (USE_MOCK_DATA) return;
+    try {
+      const stored = JSON.parse(
+        localStorage.getItem('cms_auth_user') || 'null'
+      ) as StoredUser | null;
+      if (stored?.role === 'FACULTY') {
+        setUser(stored);
+      } else {
+        router.replace('/login');
+      }
+    } catch {
+      router.replace('/login');
+    }
+  }, [router]);
+
+  if (!user) return null;
+
   return (
     <AppShell
       role="Faculty"
-      userName="Dr. Ananya Sharma"
-      userSubtitle="Associate Professor • CSE"
+      userName={user.name || 'Faculty'}
+      userSubtitle={user.email || 'Faculty Member'}
       navItems={FACULTY_NAV_ITEMS}
     >
       {children}

@@ -116,15 +116,15 @@ export function AppShell({
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/50"
+            className="animate-fade-in fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 w-64 max-w-[80vw] border-r border-slate-200 bg-white shadow-xl">
+          <aside className="animate-slide-in-left relative z-10 w-64 max-w-[82vw] border-r border-slate-200 bg-white shadow-2xl">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close navigation"
-              className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             >
               <X className="h-5 w-5" />
             </button>
@@ -169,7 +169,7 @@ export function AppShell({
               </button>
 
               {notificationsOpen && (
-                <div className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white shadow-lg">
+                <div className="animate-scale-in absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-xl">
                   <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                     <span className="text-sm font-semibold text-slate-900">
                       Notifications ({unreadCount})
@@ -228,7 +228,7 @@ export function AppShell({
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg">
+                <div className="animate-scale-in absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl">
                   <div className="border-b border-slate-100 px-4 py-2 sm:hidden">
                     <p className="text-sm font-semibold text-slate-900">{userName}</p>
                     <p className="text-xs text-slate-500">{userSubtitle}</p>
@@ -265,7 +265,9 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main key={pathname} className="animate-slide-up flex-1 p-3.5 sm:p-6 lg:p-8">
+          {children}
+        </main>
       </div>
     </div>
   );
