@@ -12,7 +12,13 @@ const name = () => 'college_management_test_' + randomUUID().slice(0, 8);
 export async function testServer(t, requireAcademic = false) {
   const mongod = await MongoMemoryServer.create({
     binary: { version: process.env.MONGOMS_VERSION || '7.0.37' },
-    instance: { args: ['--nounixsocket', '--wiredTigerCacheSizeGB', '0.25'] },
+    instance: {
+      args: [
+        ...(process.platform === 'win32' ? [] : ['--nounixsocket']),
+        '--wiredTigerCacheSizeGB',
+        '0.25',
+      ],
+    },
   });
   const cleanup = [];
   t.after(async () => {

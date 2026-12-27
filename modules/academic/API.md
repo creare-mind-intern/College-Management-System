@@ -11,9 +11,12 @@ These endpoints use the core /api prefix, Bearer authentication and JSON respons
 | PUT /api/offerings/:id/grades/:studentId | Assigned faculty | marks and maxMarks are required numbers. Optional letter (up to 4 characters) and feedback (up to 1000 characters). Saves or replaces a draft; a published grade returns 409. |
 | PUT /api/offerings/:id/grades/:studentId/publication | Assigned faculty | Publish the saved draft. Send an empty body or {}. A retry returns the published grade without adding a second history event. |
 | GET /api/students/me/grades | Student | Caller’s published grades. Optional offeringId filter. |
-| GET /api/announcements | Signed in | Optional audience filter. q searches title and message. Results respect the caller’s audience. |
-| GET /api/announcements/:id | Signed in | Detail within the caller’s audience. |
-| POST /api/announcements | Admin | title, message and audience (ALL, STUDENT or FACULTY). Creates an immediately visible in-app announcement for that audience. |
+| GET /api/announcements | Signed in | Optional audience and status filters. q searches title and message. Results respect the caller’s audience; non-admins only see PUBLISHED announcements. |
+| GET /api/announcements/:id | Signed in | Detail within the caller’s audience (published only for non-admins). |
+| POST /api/announcements | Admin | title, message, audience (ALL, STUDENT or FACULTY), and optional status (DRAFT or PUBLISHED, defaults to PUBLISHED). |
+| PATCH /api/announcements/:id | Admin | optional title, message, audience, status (DRAFT or PUBLISHED). |
+| DELETE /api/announcements/:id | Admin | Deletes an announcement. Returns 204. |
+| GET /api/reports/semester | Admin, Faculty | Optional term (YYYY-1/YYYY-2) and threshold (1–100, default 75). Returns offerings summary and low-attendance alerts. |
 | GET /api/students/me/dashboard | Student | Caller’s offeringCount, upcomingSessions, recentAttendance, publishedGrades, announcements, and offering/course labels for those academic entries. Four recent/upcoming lists contain at most ten records each. |
 
 Attendance requires an existing scheduled session and enrollment in that session’s offering. A PUT with the same status can be retried without adding a duplicate. If a faculty member changes the status deliberately, the most recently applied update takes effect.

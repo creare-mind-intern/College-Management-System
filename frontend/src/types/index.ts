@@ -5,7 +5,7 @@ export type DayOfWeek = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Frida
 export type AnnouncementCategory = 'General' | 'Academic' | 'Examination' | 'Events' | 'Important';
 export type AnnouncementPriority = 'Low' | 'Medium' | 'High' | 'Urgent';
 export type PublishStatus = 'Draft' | 'Published';
-export type AttendanceStatus = 'Present' | 'Absent';
+export type AttendanceStatus = 'Present' | 'Absent' | 'Late';
 
 export interface Department {
   id: string;

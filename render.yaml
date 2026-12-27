@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: college-management-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: PORT
+        value: 4000
+      - key: REQUIRE_ACADEMIC_MODULE
+        value: "1"
+      - key: TOKEN_TTL_HOURS
+        value: "8"
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: college_management_demo
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DEMO_PASSWORD
+        sync: false

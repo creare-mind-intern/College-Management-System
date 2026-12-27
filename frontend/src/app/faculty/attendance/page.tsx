@@ -123,7 +123,10 @@ export default function FacultyAttendancePage() {
 
   const totalStudents = students.length;
   const presentCount = Object.values(attendanceMap).filter(
-    (v) => v === 'Present'
+    (v) => v === 'Present' || v === 'Late'
+  ).length;
+  const lateCount = Object.values(attendanceMap).filter(
+    (v) => v === 'Late'
   ).length;
   const absentCount = totalStudents - presentCount;
   const percentage =
@@ -358,6 +361,23 @@ export default function FacultyAttendancePage() {
                       onClick={() =>
                         setAttendanceMap((prev) => ({
                           ...prev,
+                          [st.id]: 'Late',
+                        }))
+                      }
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        status === 'Late'
+                          ? 'bg-amber-500 text-white'
+                          : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      Late
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sessionAlreadyRecorded}
+                      onClick={() =>
+                        setAttendanceMap((prev) => ({
+                          ...prev,
                           [st.id]: 'Absent',
                         }))
                       }
@@ -417,7 +437,7 @@ export default function FacultyAttendancePage() {
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleConfirmSubmit}
         title="Confirm Attendance Submission"
-        message={`Submit attendance for "${selectedSession?.subject}"? (${presentCount} Present, ${absentCount} Absent — ${percentage}%)`}
+        message={`Submit attendance for "${selectedSession?.subject}"? (${presentCount} Attended incl. ${lateCount} Late, ${absentCount} Absent — ${percentage}%)`}
         confirmLabel="Submit Attendance"
         variant="primary"
         isLoading={submitting}

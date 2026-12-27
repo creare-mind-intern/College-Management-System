@@ -18,6 +18,7 @@ A 409 for an enrollment POST means the offering/student pair already exists. Aft
 | --- | --- | --- |
 | POST /api/auth/login | Public | email and password. Returns data.accessToken, tokenType, expiresAt and user. |
 | GET /api/auth/me | Signed in | Returns the caller’s profile. |
+| PATCH /api/auth/me | Signed in | Updates caller’s profile (`name`, `phone`, `officeRoom`, `qualification`, `avatarUrl`). |
 | POST /api/auth/logout | Signed in | Revokes the supplied access token. Returns 204. |
 
 Tokens expire after TOKEN_TTL_HOURS. Keep tokens and user passwords out of logs and source control. The browser must use a configured frontend origin for direct requests. Authentication and ownership checks are applied by the API.
@@ -30,13 +31,16 @@ Tokens expire after TOKEN_TTL_HOURS. Keep tokens and user passwords out of logs 
 | GET /api/departments/:id | Signed in | Department detail. |
 | POST /api/departments | Admin | code, name. |
 | PATCH /api/departments/:id | Admin | name. |
+| DELETE /api/departments/:id | Admin | Deletes department if no courses or users reference it (otherwise 409). |
 | GET /api/courses | Signed in | departmentId filter. q searches title and code. |
 | GET /api/courses/:id | Signed in | Course detail. |
-| POST /api/courses | Admin | code, title, departmentId. |
-| PATCH /api/courses/:id | Admin | title. |
+| POST /api/courses | Admin | code, title, departmentId, and optional semester, credits, description. |
+| PATCH /api/courses/:id | Admin | optional title, semester, credits, description. |
+| DELETE /api/courses/:id | Admin | Deletes course if no offerings reference it (otherwise 409). |
 | GET /api/users | Admin | role and departmentId filters. q searches name, email and studentNumber. |
 | GET /api/users/:id | Admin | User profile. |
 | POST /api/users | Admin | name, email, password, role, departmentId for student/faculty, and studentNumber for students. |
+| PATCH /api/users/:id | Admin | optional name, email, departmentId, phone. |
 
 Valid roles are ADMIN, FACULTY and STUDENT. Password length for new users is 12–128 characters. Department, course and student codes use letters, numbers and hyphens and are normalized to uppercase. User emails are normalized to lowercase.
 
@@ -52,6 +56,8 @@ Valid roles are ADMIN, FACULTY and STUDENT. Password length for new users is 12�
 | GET /api/offerings/:id/roster | Admin or assigned faculty | Paged enrollment list with student name and studentNumber. |
 | GET /api/sessions | Scoped by role | offeringId, from (inclusive) and to (exclusive) filter session start times. q searches room and topic. |
 | GET /api/sessions/:id | Scoped by role | Session detail. |
-| POST /api/sessions | Admin | offeringId, startsAt, endsAt, room and optional topic. |
+| POST /api/sessions | Admin | offeringId, startsAt, endsAt, room and optional topic. Rejects overlapping room or faculty sessions with 409. |
+| PATCH /api/sessions/:id | Admin | optional startsAt, endsAt, room, topic. Enforces room and faculty conflict detection (409). |
+| DELETE /api/sessions/:id | Admin | Deletes session if no attendance records reference it (otherwise 409). |
 
 For scoped routes, admins have access to all records, faculty to their own offerings, and students to their enrollment and timetable. A schedule entry must end after it starts. The API supports multiple sections per course and semester.
