@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   Building2,
@@ -13,6 +14,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { AppShell, type NavItem } from '@/components/common/AppShell';
+import { USE_MOCK_DATA } from '@/lib/api-client';
 
 const ADMIN_NAV_ITEMS: NavItem[] = [
   {
@@ -62,16 +64,45 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   },
 ];
 
+interface StoredUser {
+  name?: string;
+  email?: string;
+  role?: string;
+}
+
 export default function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
+  const [user, setUser] = useState<StoredUser | null>(
+    USE_MOCK_DATA ? { name: 'Manoj Kumar', email: 'System Administrator', role: 'ADMIN' } : null
+  );
+
+  useEffect(() => {
+    if (USE_MOCK_DATA) return;
+    try {
+      const stored = JSON.parse(
+        localStorage.getItem('cms_auth_user') || 'null'
+      ) as StoredUser | null;
+      if (stored?.role === 'ADMIN') {
+        setUser(stored);
+      } else {
+        router.replace('/login');
+      }
+    } catch {
+      router.replace('/login');
+    }
+  }, [router]);
+
+  if (!user) return null;
+
   return (
     <AppShell
       role="Admin"
-      userName="Manoj Kumar"
-      userSubtitle="System Administrator"
+      userName={user.name || 'Administrator'}
+      userSubtitle={user.email || 'System Administrator'}
       navItems={ADMIN_NAV_ITEMS}
     >
       {children}
